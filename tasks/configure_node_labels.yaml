@@ -1,0 +1,31 @@
+---
+# Node labels the cluster depends on but k3s itself never sets, kept here so a
+# reinstalled node gets them back. Set k3s_node_labels per host in the
+# inventory. Example: the ServiceLB node pool. Once any node carries the
+# svccontroller.k3s.cattle.io/enablelb label, svclb pods run only on nodes
+# where it is "true"; with no node labelled they run on every node and take
+# their hostPorts everywhere.
+#
+# Labels are added or overwritten, never removed. Values must be strings
+# ("true", not true): YAML booleans would reach kubectl as "True".
+- name: node-labels | Refuse label values that are not strings
+  assert:
+    that: k3s_node_labels.values() | reject('string') | list | length == 0
+    fail_msg: >-
+      k3s_node_labels values must be quoted strings, got
+      {{ k3s_node_labels | dict2items | rejectattr('value', 'string') | items2dict }}
+    quiet: true
+  when: k3s_node_labels | length > 0
+
+# Delegated to a master because only it has a kubeconfig, the same way the
+# worker labelling task does it.
+- name: node-labels | Apply node labels
+  command:
+    argv: >-
+      {{ ['/usr/local/bin/kubectl', 'label', 'node', hostname, '--overwrite']
+         + (k3s_node_labels.items() | map('join', '=') | list) }}
+  delegate_to: "{{ groups['masters'][0] }}"
+  register: k3s_node_labels_result
+  changed_when: "'not labeled' not in k3s_node_labels_result.stdout"
+  when: k3s_node_labels | length > 0
+  become: true
