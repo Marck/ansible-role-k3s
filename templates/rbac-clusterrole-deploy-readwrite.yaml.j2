@@ -1,113 +1,71 @@
 ---
+# Look around in the whole cluster, and change nothing. No Secrets: not even their names.
+#
+# Rights to change something come per namespace, from a Role there that is bound to the
+# group `deploy-readwrite`. So a namespace without such a Role is view only. The name is
+# older than that split and stays: the roleRef of an existing binding can not be changed.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: deploy-readwrite
 rules:
-  # Workloads
-  - apiGroups: ["apps"]
-    resources:
-      - deployments
-      - statefulsets
-      - daemonsets
-      - replicasets
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["batch"]
-    resources:
-      - jobs
-      - cronjobs
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["autoscaling"]
-    resources:
-      - horizontalpodautoscalers
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Pods
   - apiGroups: [""]
     resources:
       - pods
       - pods/log
-      - pods/portforward
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: [""]
-    resources:
-      - pods/exec
-    verbs: ["create"]
-  # Services & networking
-  - apiGroups: [""]
-    resources:
       - services
       - endpoints
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["networking.k8s.io", "extensions"]
-    resources:
-      - ingresses
-      - ingresses/status
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Config & secrets
-  - apiGroups: [""]
-    resources:
       - configmaps
-      - secrets
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Storage
-  - apiGroups: [""]
-    resources:
-      - persistentvolumeclaims
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Namespaces: create allowed, delete not allowed
-  - apiGroups: [""]
-    resources:
-      - namespaces
-    verbs: ["get", "list", "watch", "create"]
-  # ServiceAccounts: needed for workloads that reference SAs
-  - apiGroups: [""]
-    resources:
       - serviceaccounts
-    verbs: ["get", "list", "watch", "create", "update", "patch"]
-  # Nodes & events: read-only for troubleshooting
-  - apiGroups: [""]
-    resources:
+      - persistentvolumeclaims
+      - persistentvolumes
+      - namespaces
+      - limitranges
+      - resourcequotas
       - nodes
       - events
     verbs: ["get", "list", "watch"]
-  # RBAC: manage chart-scoped (Cluster)Roles/Bindings (e.g. homepage's k8s widget SA).
-  # Kubernetes' escalation prevention still applies: only permissions this role
-  # already holds can be granted.
-  - apiGroups: ["rbac.authorization.k8s.io"]
-    resources:
-      - roles
-      - rolebindings
-      - clusterroles
-      - clusterrolebindings
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Metrics: read node/pod usage (metrics-server), needed to grant it to widget SAs
-  - apiGroups: ["metrics.k8s.io"]
-    resources:
-      - nodes
-      - pods
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
     verbs: ["get", "list", "watch"]
-  # SealedSecrets: charts ship credentials as SealedSecret resources
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "ingressclasses", "networkpolicies"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes", "pods"]
+    verbs: ["get", "list", "watch"]
   - apiGroups: ["bitnami.com"]
-    resources:
-      - sealedsecrets
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # cert-manager Certificates: charts declare per-namespace certs (e.g. mosquitto mqtts)
+    resources: ["sealedsecrets"]
+    verbs: ["get", "list", "watch"]
   - apiGroups: ["cert-manager.io"]
-    resources:
-      - certificates
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Argo CD Applications: read state and trigger syncs. A sync is requested by writing
-  # the Application's top-level `operation` field, which is part of the CR itself (there
-  # is no operation subresource), so "patch" on applications is what a sync needs.
-  # create/update/delete are withheld: the app-of-apps repo owns Application definitions.
+    resources: ["certificates"]
+    verbs: ["get", "list", "watch"]
+  # Syncing goes through an account of Argo CD itself. Patching an Application here would
+  # also allow pointing it at other manifests, which Argo CD then applies as an admin.
   - apiGroups: ["argoproj.io"]
-    resources:
-      - applications
-    verbs: ["get", "list", "watch", "patch"]
-  # AppProjects & ApplicationSets: read-only, for resolving which project/generator
-  # an Application belongs to when diagnosing a failed sync.
-  - apiGroups: ["argoproj.io"]
-    resources:
-      - appprojects
-      - applicationsets
+    resources: ["applications", "applicationsets", "appprojects"]
     verbs: ["get", "list", "watch"]
