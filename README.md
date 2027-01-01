@@ -24,28 +24,15 @@ The `configure_rbac.yaml` task provisions two users using x509 client certificat
 | User     | Group              | ClusterRole        | Cert validity | Access                         |
 | -------- | ------------------ | ------------------ | ------------- | ------------------------------ |
 | `marck`  | `system:masters`   | `cluster-admin`    | 10 years      | Full cluster admin             |
-| `claude` | `deploy-readwrite` | `deploy-readwrite` | 1 year        | Deploy + read/write workloads, Argo CD sync |
+| `claude` | `deploy-readwrite` | `deploy-readwrite` | 1 year        | View only, without Secrets; more per namespace |
 
-The `deploy-readwrite` ClusterRole covers:
+The `deploy-readwrite` ClusterRole can look at everything except Secrets, and change nothing:
+no exec, no port-forward, no syncing of Argo CD Applications.
 
-- **Workloads**: deployments, statefulsets, daemonsets, replicasets, jobs, cronjobs, HPA — full CRUD
-- **Pods**: get/list/watch/create/delete + exec + log + port-forward
-- **Networking**: services, endpoints, ingresses — full CRUD
-- **Config**: configmaps, secrets — full CRUD
-- **Storage**: PersistentVolumeClaims — full CRUD
-- **Namespaces**: get/list/watch/create (no delete)
-- **ServiceAccounts**: get/list/watch/create/update/patch
-- **Nodes & events**: read-only
-- **RBAC**: (Cluster)Roles and (Cluster)RoleBindings — full CRUD, bounded by Kubernetes
-  escalation prevention (can only grant permissions the role itself holds)
-- **Metrics**: metrics.k8s.io nodes/pods — read-only
-- **SealedSecrets**: bitnami.com sealedsecrets — full CRUD
-- **Certificates**: cert-manager.io certificates — full CRUD
-- **Argo CD**: argoproj.io applications, get/list/watch/patch (patch is what triggers a
-  sync); appprojects and applicationsets read-only
-
-NOT granted: node management, PersistentVolumes, cluster-level destructive operations,
-creating or deleting Argo CD Applications (the app-of-apps repo owns those).
+Rights to change something come per namespace: put a Role there and bind it to the group
+`deploy-readwrite`. A namespace without one stays view only. Keep it that way for namespaces
+that hold keys, and do not let the login start pods where privileged pods are allowed: such a
+pod can take over the node.
 
 ### Variables
 
